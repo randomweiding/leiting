@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>培训机构管理系统｜苹果手机版</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;font-family:PingFang SC,Helvetica,sans-serif;}
+body{background:#f5f7fa;padding:10px;font-size:15px;}
+.box{background:#fff;border-radius:12px;padding:15px;margin-bottom:12px;}
+.tit{font-size:18px;font-weight:bold;margin-bottom:10px;color:#2266cc;}
+input,select{width:100%;padding:10px;border:1px solid #ddd;border-radius:8px;margin:6px 0;}
+button{padding:10px 15px;border:none;border-radius:8px;background:#2266cc;color:#fff;margin:5px 0;}
+.btn-red{background:#ee4444;}
+.btn-green{background:#00bb55;}
+.tab{display:flex;background:#fff;border-radius:10px;overflow:hidden;margin-bottom:15px;}
+.tab div{flex:1;text-align:center;padding:12px;}
+.tab .active{background:#2266cc;color:#fff;}
+.hide{display:none;}
+.item{padding:10px;border-bottom:1px solid #eee;}
+.search{background:#eef4ff;}
+.info{color:#2266cc;font-weight:bold;}
+.row{display:flex;gap:8px;}
+.row input{flex:1;}
+</style>
+</head>
+<body>
+
+<div class="tab">
+<div class="active" onclick="changeTab(1)">学生管理</div>
+<div onclick="changeTab(2)">收费管理</div>
+<div onclick="changeTab(3)">课时管理</div>
+</div>
+
+<!-- 学生管理 -->
+<div id="tab1" class="box">
+<div class="tit">新增学生</div>
+<input placeholder="学生学号" id="stuCode">
+<input placeholder="学生姓名" id="stuName">
+<input placeholder="家长电话" id="stuPhone">
+<select id="stuCourse">
+    <option value="">请选择班级</option>
+    <option value="初级班">初级班</option>
+    <option value="中级班">中级班</option>
+    <option value="高级班">高级班</option>
+    <option value="专业班">专业班</option>
+</select>
+<button onclick="addStudent()">添加学生</button>
+
+<div class="tit" style="margin-top:15px;">学生列表（学号/姓名搜索）</div>
+<input placeholder="输入学号或姓名搜索学生" id="searchStu" oninput="searchStudent()">
+<div id="studentList"></div>
+</div>
+
+<!-- 收费管理 -->
+<div id="tab2" class="box hide">
+<div class="tit">学费收取（学号/姓名搜索）</div>
+<input placeholder="输入学号或姓名查找学生" id="searchPay" oninput="searchPayStu()">
+<select id="paySelStu" onchange="fillPayName()"></select>
+<input placeholder="学生姓名（自动填充）" id="payStuName" readonly class="info">
+<input placeholder="缴费金额" id="payMoney">
+<input placeholder="缴费备注" id="payRemark">
+<button class="btn-green" onclick="savePay()">确认收费</button>
+
+<div class="tit" style="margin-top:15px;">收费记录</div>
+<div id="payList"></div>
+</div>
+
+<!-- 课时管理：加课日期、消课日期、自动剩余课时 -->
+<div id="tab3" class="box hide">
+<div class="tit">课时充值/消课（学号/姓名搜索）</div>
+<input placeholder="输入学号或姓名查找学生" id="searchLesson" oninput="searchLessonStu()">
+<select id="lessonSelStu" onchange="fillLessonName()"></select>
+<input placeholder="学生姓名（自动填充）" id="lessonStuName" readonly class="info">
+
+<div class="row">
+<input type="date" id="addDate" placeholder="加课日期">
+<input type="date" id="useDate" placeholder="消课日期">
+</div>
+
+<input placeholder="正数充值｜负数消课" id="lessonNum">
+<button onclick="saveLesson()">提交课时</button>
+
+<div class="tit" style="margin-top:15px;">剩余课时统计</div>
+<div id="lessonList"></div>
+
+<div class="tit" style="margin-top:15px;">课时明细记录</div>
+<div id="lessonLog"></div>
+</div>
+
+<script>
+if(!localStorage.getItem("stuList")) localStorage.setItem("stuList","[]");
+if(!localStorage.getItem("payList")) localStorage.setItem("payList","[]");
+if(!localStorage.getItem("lessonData")) localStorage.setItem("lessonData","[]");
+if(!localStorage.getItem("lessonLog")) localStorage.setItem("lessonLog","[]");
+
+function getStu(){return JSON.parse(localStorage.stuList);}
+function getPay(){return JSON.parse(localStorage.payList);}
+function getLesson(){return JSON.parse(localStorage.lessonData);}
+function getLessonLog(){return JSON.parse(localStorage.lessonLog);}
+
+function changeTab(n){
+    document.querySelectorAll(".box").forEach(el=>el.classList.add("hide"));
+    document.getElementById("tab"+n).classList.remove("hide");
+    document.querySelectorAll(".tab div").forEach((el,i)=>{
+        el.classList.toggle("active",i==n-1);
+    });
+}
+
+// 新增学生
+function addStudent(){
+    let code = document.getElementById("stuCode").value.trim();
+    let name = document.getElementById("stuName").value.trim();
+    let phone = document.getElementById("stuPhone").value.trim();
+    let course = document.getElementById("stuCourse").value;
+    if(!code||!name||!course){alert("请填写学号、姓名并选择班级");return;}
+
+    let arr = getStu();
+    if(arr.find(x=>x.code==code)){alert("该学号已存在");return;}
+    arr.push({
+        id:Date.now(),
+        code:code,
+        name:name,
+        phone:phone,
+        course:course
+    });
+    localStorage.stuList = JSON.stringify(arr);
+    document.getElementById("stuCode").value="";
+    document.getElementById("stuName").value="";
+    document.getElementById("stuPhone").value="";
+    document.getElementById("stuCourse").value="";
+    renderStu();
+    renderSelect();
+}
+
+// 学生列表渲染
+function renderStu(list=null){
+    let arr = list || getStu();
+    let html = "";
+    arr.forEach(item=>{
+        html += `<div class="item">
+            学号：${item.code}<br>
+            姓名：${item.name}<br>
+            电话：${item.phone}<br>
+            班级：${item.course}
+            <button class="btn-red" onclick="delStu(${item.id})">删除</button>
+        </div>`;
+    });
+    document.getElementById("studentList").innerHTML = html;
+}
+
+// 学生搜索（学号/姓名）
+function searchStudent(){
+    let key = document.getElementById("searchStu").value.trim().toLowerCase();
+    let all = getStu();
+    if(!key){renderStu();return;}
+    let filter = all.filter(x=>
+        x.code.toLowerCase().includes(key) ||
+        x.name.toLowerCase().includes(key)
+    );
+    renderStu(filter);
+}
+
+function delStu(id){
+    let arr = getStu().filter(x=>x.id != id);
+    localStorage.stuList = JSON.stringify(arr);
+    renderStu();renderSelect();renderLessonView();renderLessonLogView();
+}
+
+// 下拉学生列表
+function renderSelect(list=null){
+    let arr = list || getStu();
+    let p1 = "",p2="";
+    arr.forEach(item=>{
+        p1 += `<option value="${item.id}">${item.code}｜${item.name}</option>`;
+        p2 += `<option value="${item.id}">${item.code}｜${item.name}</option>`;
+    });
+    document.getElementById("paySelStu").innerHTML = p1;
+    document.getElementById("lessonSelStu").innerHTML = p2;
+    document.getElementById("payStuName").value = "";
+    document.getElementById("lessonStuName").value = "";
+}
+
+// 收费页：学号/姓名搜索
+function searchPayStu(){
+    let key = document.getElementById("searchPay").value.trim().toLowerCase();
+    let all = getStu();
+    if(!key){renderSelect();return;}
+    let filter = all.filter(x=>
+        x.code.toLowerCase().includes(key) ||
+        x.name.toLowerCase().includes(key)
+    );
+    renderSelect(filter);
+}
+
+// 课时页：学号/姓名搜索
+function searchLessonStu(){
+    let key = document.getElementById("searchLesson").value.trim().toLowerCase();
+    let all = getStu();
+    if(!key){renderSelect();return;}
+    let filter = all.filter(x=>
+        x.code.toLowerCase().includes(key) ||
+        x.name.toLowerCase().includes(key)
+    );
+    renderSelect(filter);
+}
+
+// 收费下拉改变 → 自动填充姓名
+function fillPayName(){
+    let sid = document.getElementById("paySelStu").value;
+    let stu = getStu().find(x=>x.id==sid);
+    document.getElementById("payStuName").value = stu ? stu.name : "";
+}
+
+// 课时下拉改变 → 自动填充姓名
+function fillLessonName(){
+    let sid = document.getElementById("lessonSelStu").value;
+    let stu = getStu().find(x=>x.id==sid);
+    document.getElementById("lessonStuName").value = stu ? stu.name : "";
+}
+
+// 保存收费
+function savePay(){
+    let sid = document.getElementById("paySelStu").value;
+    let money = document.getElementById("payMoney").value;
+    let remark = document.getElementById("payRemark").value;
+    if(!money){alert("请输入收费金额");return;}
+    let stu = getStu().find(x=>x.id==sid);
+    let arr = getPay();
+    arr.push({
+        id:Date.now(),
+        sid:sid,
+        code:stu.code,
+        name:stu.name,
+        money:money,
+        remark:remark,
+        time:new Date().toLocaleString()
+    });
+    localStorage.payList = JSON.stringify(arr);
+    document.getElementById("payMoney").value="";
+    document.getElementById("payRemark").value="";
+    renderPayView();
+}
+
+// 渲染收费记录
+function renderPayView(){
+    let arr = getPay();
+    let html="";
+    arr.forEach(item=>{
+        html += `<div class="item">
+            学号：${item.code} 姓名：${item.name}<br>
+            收费：${item.money} 元<br>
+            备注：${item.remark}<br>
+            时间：${item.time}
+        </div>`;
+    });
+    document.getElementById("payList").innerHTML = html;
+}
+
+// 课时提交：加课日期、消课日期、记明细、自动算剩余
+function saveLesson(){
+    let sid = document.getElementById("lessonSelStu").value;
+    let num = parseFloat(document.getElementById("lessonNum").value);
+    let addDate = document.getElementById("addDate").value;
+    let useDate = document.getElementById("useDate").value;
+    if(!num){alert("请填写课时数");return;}
+
+    let stu = getStu().find(x=>x.id==sid);
+    let lesson = getLesson();
+    let log = getLessonLog();
+
+    // 更新剩余课时
+    let row = lesson.find(x=>x.sid==sid);
+    if(row){
+        row.remain = (row.remain*1 + num).toFixed(1);
+    }else{
+        lesson.push({
+            sid:sid,
+            code:stu.code,
+            name:stu.name,
+            remain:num
+        });
+    }
+    localStorage.lessonData = JSON.stringify(lesson);
+
+    // 记录明细
+    log.push({
+        id:Date.now(),
+        sid:sid,
+        code:stu.code,
+        name:stu.name,
+        num:num,
+        addDate:addDate||"",
+        useDate:useDate||"",
+        time:new Date().toLocaleString()
+    });
+    localStorage.lessonLog = JSON.stringify(log);
+
+    document.getElementById("lessonNum").value="";
+    document.getElementById("addDate").value="";
+    document.getElementById("useDate").value="";
+    renderLessonView();
+    renderLessonLogView();
+}
+
+// 渲染剩余课时统计
+function renderLessonView(){
+    let arr = getLesson();
+    let html="";
+    arr.forEach(item=>{
+        html += `<div class="item">
+            学号：${item.code}<br>
+            姓名：${item.name}<br>
+            剩余课时：${item.remain} 节
+        </div>`;
+    });
+    document.getElementById("lessonList").innerHTML = html;
+}
+
+// 渲染课时明细
+function renderLessonLogView(){
+    let arr = getLessonLog();
+    let html="";
+    arr.forEach(item=>{
+        html += `<div class="item">
+            学号：${item.code} 姓名：${item.name}<br>
+            课时：${item.num>0?"+":""}${item.num}<br>
+            加课日期：${item.addDate||"—"}<br>
+            消课日期：${item.useDate||"—"}<br>
+            操作时间：${item.time}
+        </div>`;
+    });
+    document.getElementById("lessonLog").innerHTML = html;
+}
+
+// 初始化
+renderStu();
+renderSelect();
+renderPayView();
+renderLessonView();
+renderLessonLogView();
+</script>
+
+</body>
+</html>
